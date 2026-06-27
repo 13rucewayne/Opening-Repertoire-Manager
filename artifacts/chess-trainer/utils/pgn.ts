@@ -68,28 +68,38 @@ export function getSafeFilename(name: string): string {
   return name.replace(/[^a-zA-Z0-9_\- ]/g, '').replace(/\s+/g, '_') + '.pgn';
 }
 
-export function pickRandomPath(
-  root: RepertoireRoot,
-  repColor: 'white' | 'black'
-): string[] {
-  const path: string[] = [];
-  let children = root.children;
-  let depth = 0;
-
-  while (children.length > 0) {
-    const isUserTurn = repColor === 'white' ? depth % 2 === 0 : depth % 2 === 1;
-    let picked: MoveNode;
-
-    if (isUserTurn) {
-      picked = children[Math.floor(Math.random() * children.length)];
-    } else {
-      picked = children[Math.floor(Math.random() * children.length)];
+export function enumerateAllPaths(root: RepertoireRoot): string[][] {
+  const paths: string[][] = [];
+  function dfs(children: MoveNode[], current: string[]) {
+    if (children.length === 0) {
+      if (current.length > 0) paths.push([...current]);
+      return;
     }
-
-    path.push(picked.move.san);
-    children = picked.children;
-    depth++;
+    for (const child of children) {
+      dfs(child.children, [...current, child.move.san]);
+    }
   }
+  dfs(root.children, []);
+  return paths;
+}
 
-  return path;
+export function shufflePaths(paths: string[][]): string[][] {
+  const a = [...paths];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+export function getCommentAtPath(root: RepertoireRoot, path: string[]): string | undefined {
+  if (path.length === 0) return root.comment;
+  let children = root.children;
+  let node: MoveNode | undefined;
+  for (const san of path) {
+    node = children.find((c) => c.move.san === san);
+    if (!node) return undefined;
+    children = node.children;
+  }
+  return node?.comment;
 }
