@@ -28,7 +28,7 @@ import {
   shufflePaths,
 } from '@/utils/pgn';
 
-type FeedbackState = 'idle' | 'wrong' | 'complete';
+type FeedbackState = 'idle' | 'wrong' | 'complete' | 'comment';
 
 function buildChess(moves: string[]): Chess {
   const c = new Chess();
@@ -143,6 +143,21 @@ export default function DrillScreen() {
     }
   }, [rep, deck, deckIndex, loadPath]);
 
+  // After any advance: check completion then comment, else idle
+  const advanceTo = useCallback((nextIdx: number, path: string[]) => {
+    setCurrentIndex(nextIdx);
+    if (nextIdx >= path.length) {
+      setFeedback('complete');
+      return;
+    }
+    const comment = getCommentAtPath(rep!.root, path.slice(0, nextIdx));
+    setFeedback(comment ? 'comment' : 'idle');
+  }, [rep]);
+
+  const dismissComment = useCallback(() => {
+    setFeedback('idle');
+  }, []);
+
   // Auto-play opponent moves
   const playOpponentMove = useCallback(() => {
     if (!rep || !started) return;
@@ -152,10 +167,9 @@ export default function DrillScreen() {
       return;
     }
     opponentTimerRef.current = setTimeout(() => {
-      setCurrentIndex((i) => i + 1);
-      setFeedback('idle');
+      advanceTo(currentIndex + 1, drillPath);
     }, 600);
-  }, [rep, drillPath, currentIndex, started]);
+  }, [rep, drillPath, currentIndex, started, advanceTo]);
 
   useEffect(() => {
     if (!started || feedback !== 'idle') return;
@@ -189,9 +203,7 @@ export default function DrillScreen() {
       if (san === expectedSan || getChildSan(rep.root, drillPath.slice(0, currentIndex), san)) {
         setCorrect((c) => c + 1);
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        // Advance immediately — no pause on correct moves
-        setCurrentIndex((i) => i + 1);
-        setFeedback('idle');
+        advanceTo(currentIndex + 1, drillPath);
       } else {
         setWrongMove(san);
         setFeedback('wrong');
@@ -202,7 +214,7 @@ export default function DrillScreen() {
         }, 2200);
       }
     },
-    [rep, isUserTurn, feedback, drillPath, currentIndex]
+    [rep, isUserTurn, feedback, drillPath, currentIndex, advanceTo]
   );
 
   const styles = makeStyles(colors, insets);
@@ -275,7 +287,7 @@ export default function DrillScreen() {
           flipped={rep.color === 'black'}
           lastMove={lastMove}
           onMove={handleMove}
-          disabled={!isUserTurn || feedback !== 'idle' || feedback === 'complete' as FeedbackState}
+          disabled={!isUserTurn || feedback !== 'idle'}
         />
       </View>
 
@@ -314,22 +326,32 @@ export default function DrillScreen() {
           <Text style={styles.statusText}>
             {!isUserTurn
               ? 'Opponent is playing…'
-              : `Your turn — find the move`}
+              : 'Your turn — find the move'}
           </Text>
         )}
 
-        {/* Position comment */}
+        {/* Position comment — with dismiss button when paused, plain when not */}
         {currentComment ? (
           <View style={styles.commentCard}>
             <View style={styles.commentHeader}>
               <Feather name="message-square" size={13} color={colors.primary} />
-              <Text style={styles.commentLabel}>Note</Text>
+              <Text style={[styles.commentLabel, { flex: 1 }]}>Note</Text>
+              {feedback === 'comment' && (
+                <TouchableOpacity
+                  style={styles.commentContinueBtn}
+                  onPress={dismissComment}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                >
+                  <Text style={styles.commentContinueLabel}>Continue</Text>
+                  <Feather name="arrow-right-circle" size={22} color={colors.primary} />
+                </TouchableOpacity>
+              )}
             </View>
             <Text style={styles.commentBody}>{currentComment}</Text>
           </View>
         ) : null}
 
-        {/* Next / Restart button */}
+        {/* Next line / Restart cycle button */}
         {feedback === 'complete' && (
           <TouchableOpacity
             style={[styles.nextBtn, { backgroundColor: colors.primary }]}
@@ -458,6 +480,16 @@ function makeStyles(
       fontSize: 14,
       color: colors.foreground,
       lineHeight: 20,
+    },
+    commentContinueBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
+    commentContinueLabel: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.primary,
     },
 
     nextBtn: {
