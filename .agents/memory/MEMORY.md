@@ -1,0 +1,2 @@
+- [Chess trainer move tree](chess-trainer-tree.md) — repertoire uses MoveNode tree (v2 storage key), not flat lines; SAN-path navigation
+- [Expo SDK 54 package versions](expo-sdk54-versions.md) — expo-file-system ~19.0.23 and expo-sharing ~14.0.8 required; newer versions cause Metro resolution failures

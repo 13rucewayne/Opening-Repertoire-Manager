@@ -1,18 +1,97 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import React, {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useState,
-} from 'react';
-import { ChessMove, Repertoire, RepertoireLine } from '@/types';
-import { saveRepertoirePGN } from '@/utils/storage';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { ChessMove, MoveNode, Repertoire, RepertoireRoot } from '@/types';
+import { generateRepertoirePGN, getSafeFilename } from '@/utils/pgn';
+import * as FileSystem from 'expo-file-system';
 
-const STORAGE_KEY = '@chess_repertoires';
+const STORAGE_KEY = '@chess_repertoires_v2';
 
 function genId(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+
+function getChildrenAt(root: RepertoireRoot, path: string[]): MoveNode[] {
+  if (path.length === 0) return root.children;
+  let children = root.children;
+  for (const san of path) {
+    const node = children.find((c) => c.move.san === san);
+    if (!node) return [];
+    children = node.children;
+  }
+  return children;
+}
+
+function mutateAt(
+  root: RepertoireRoot,
+  path: string[],
+  fn: (children: MoveNode[]) => MoveNode[]
+): RepertoireRoot {
+  if (path.length === 0) {
+    return { ...root, children: fn(root.children) };
+  }
+  function recurse(children: MoveNode[], remaining: string[]): MoveNode[] {
+    const [head, ...tail] = remaining;
+    return children.map((c) => {
+      if (c.move.san !== head) return c;
+      if (tail.length === 0) {
+        return { ...c, children: fn(c.children) };
+      }
+      return { ...c, children: recurse(c.children, tail) };
+    });
+  }
+  return { ...root, children: recurse(root.children, path) };
+}
+
+function setCommentAtPath(
+  root: RepertoireRoot,
+  path: string[],
+  comment: string
+): RepertoireRoot {
+  if (path.length === 0) return { ...root, comment: comment || undefined };
+  function recurse(children: MoveNode[], remaining: string[]): MoveNode[] {
+    const [head, ...tail] = remaining;
+    return children.map((c) => {
+      if (c.move.san !== head) return c;
+      if (tail.length === 0) {
+        return { ...c, comment: comment || undefined };
+      }
+      return { ...c, children: recurse(c.children, tail) };
+    });
+  }
+  return { ...root, children: recurse(root.children, path) };
+}
+
+function removeNodeAtPath(root: RepertoireRoot, path: string[]): RepertoireRoot {
+  if (path.length === 0) return { ...root, children: [] };
+  const parent = path.slice(0, -1);
+  const target = path[path.length - 1];
+  return mutateAt(root, parent, (children) =>
+    children.filter((c) => c.move.san !== target)
+  );
+}
+
+async function persistPGN(rep: Repertoire, folderUri: string | null) {
+  const pgn = generateRepertoirePGN(rep);
+  const filename = getSafeFilename(rep.name);
+  const dir = (FileSystem.documentDirectory ?? '') + 'chess_pgn/';
+
+  try {
+    await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
+    await FileSystem.writeAsStringAsync(dir + filename, pgn);
+  } catch (_) {}
+
+  if (folderUri) {
+    try {
+      const dirContents = await FileSystem.StorageAccessFramework.readDirectoryAsync(folderUri);
+      const existing = dirContents.find((f) => f.includes(filename));
+      if (existing) {
+        await FileSystem.writeAsStringAsync(existing, pgn);
+      } else {
+        const fileUri = await FileSystem.StorageAccessFramework.createFileAsync(folderUri, filename, 'text/plain');
+        await FileSystem.writeAsStringAsync(fileUri, pgn);
+      }
+    } catch (_) {}
+  }
 }
 
 interface RepertoireContextValue {
@@ -20,11 +99,11 @@ interface RepertoireContextValue {
   folderUri: string | null;
   setFolderUri: (uri: string | null) => void;
   createRepertoire: (name: string, color: 'white' | 'black') => Repertoire;
-  updateRepertoire: (id: string, updates: Partial<Pick<Repertoire, 'name' | 'color'>>) => void;
   deleteRepertoire: (id: string) => void;
-  addLine: (repertoireId: string, name: string, moves: ChessMove[]) => RepertoireLine;
-  updateLine: (repertoireId: string, lineId: string, name: string, moves: ChessMove[]) => void;
-  deleteLine: (repertoireId: string, lineId: string) => void;
+  addMoveAt: (repId: string, parentPath: string[], move: ChessMove) => void;
+  removeBranchAt: (repId: string, path: string[]) => void;
+  setCommentAt: (repId: string, path: string[], comment: string) => void;
+  getChildrenAt: (repId: string, path: string[]) => MoveNode[];
 }
 
 const RepertoireContext = createContext<RepertoireContextValue | null>(null);
@@ -52,24 +131,11 @@ export function RepertoireProvider({ children }: { children: React.ReactNode }) 
     AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(reps)).catch(() => {});
   }, []);
 
-  const autoSave = useCallback(
-    (rep: Repertoire, folder: string | null) => {
-      saveRepertoirePGN(rep, folder).catch(() => {});
-    },
-    []
-  );
-
-  const setFolderUri = useCallback(
-    (uri: string | null) => {
-      setFolderUriState(uri);
-      if (uri) {
-        AsyncStorage.setItem('@chess_pgn_folder_uri', uri).catch(() => {});
-      } else {
-        AsyncStorage.removeItem('@chess_pgn_folder_uri').catch(() => {});
-      }
-    },
-    []
-  );
+  const setFolderUri = useCallback((uri: string | null) => {
+    setFolderUriState(uri);
+    if (uri) AsyncStorage.setItem('@chess_pgn_folder_uri', uri).catch(() => {});
+    else AsyncStorage.removeItem('@chess_pgn_folder_uri').catch(() => {});
+  }, []);
 
   const createRepertoire = useCallback(
     (name: string, color: 'white' | 'black'): Repertoire => {
@@ -77,7 +143,7 @@ export function RepertoireProvider({ children }: { children: React.ReactNode }) 
         id: genId(),
         name,
         color,
-        lines: [],
+        root: { children: [] },
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
@@ -87,21 +153,6 @@ export function RepertoireProvider({ children }: { children: React.ReactNode }) 
       return rep;
     },
     [repertoires, persist]
-  );
-
-  const updateRepertoire = useCallback(
-    (id: string, updates: Partial<Pick<Repertoire, 'name' | 'color'>>) => {
-      setRepertoires((prev) => {
-        const next = prev.map((r) =>
-          r.id === id ? { ...r, ...updates, updatedAt: Date.now() } : r
-        );
-        persist(next);
-        const updated = next.find((r) => r.id === id);
-        if (updated) autoSave(updated, folderUri);
-        return next;
-      });
-    },
-    [persist, autoSave, folderUri]
   );
 
   const deleteRepertoire = useCallback(
@@ -115,62 +166,64 @@ export function RepertoireProvider({ children }: { children: React.ReactNode }) 
     [persist]
   );
 
-  const addLine = useCallback(
-    (repertoireId: string, name: string, moves: ChessMove[]): RepertoireLine => {
-      const line: RepertoireLine = { id: genId(), name, moves };
+  const mutateRepertoire = useCallback(
+    (repId: string, fn: (rep: Repertoire) => Repertoire) => {
       setRepertoires((prev) => {
         const next = prev.map((r) => {
-          if (r.id !== repertoireId) return r;
-          const updated = { ...r, lines: [...r.lines, line], updatedAt: Date.now() };
-          autoSave(updated, folderUri);
+          if (r.id !== repId) return r;
+          const updated = fn({ ...r, updatedAt: Date.now() });
+          persistPGN(updated, folderUri);
           return updated;
         });
         persist(next);
         return next;
       });
-      return line;
     },
-    [persist, autoSave, folderUri]
+    [persist, folderUri]
   );
 
-  const updateLine = useCallback(
-    (repertoireId: string, lineId: string, name: string, moves: ChessMove[]) => {
-      setRepertoires((prev) => {
-        const next = prev.map((r) => {
-          if (r.id !== repertoireId) return r;
-          const updated = {
-            ...r,
-            lines: r.lines.map((l) => (l.id === lineId ? { ...l, name, moves } : l)),
-            updatedAt: Date.now(),
-          };
-          autoSave(updated, folderUri);
-          return updated;
-        });
-        persist(next);
-        return next;
+  const addMoveAt = useCallback(
+    (repId: string, parentPath: string[], move: ChessMove) => {
+      mutateRepertoire(repId, (rep) => {
+        const existingChildren = getChildrenAt(rep.root, parentPath);
+        if (existingChildren.find((c) => c.move.san === move.san)) {
+          return rep;
+        }
+        const newNode: MoveNode = { id: genId(), move, children: [] };
+        const newRoot = mutateAt(rep.root, parentPath, (ch) => [...ch, newNode]);
+        return { ...rep, root: newRoot };
       });
     },
-    [persist, autoSave, folderUri]
+    [mutateRepertoire]
   );
 
-  const deleteLine = useCallback(
-    (repertoireId: string, lineId: string) => {
-      setRepertoires((prev) => {
-        const next = prev.map((r) => {
-          if (r.id !== repertoireId) return r;
-          const updated = {
-            ...r,
-            lines: r.lines.filter((l) => l.id !== lineId),
-            updatedAt: Date.now(),
-          };
-          autoSave(updated, folderUri);
-          return updated;
-        });
-        persist(next);
-        return next;
-      });
+  const removeBranchAt = useCallback(
+    (repId: string, path: string[]) => {
+      mutateRepertoire(repId, (rep) => ({
+        ...rep,
+        root: removeNodeAtPath(rep.root, path),
+      }));
     },
-    [persist, autoSave, folderUri]
+    [mutateRepertoire]
+  );
+
+  const setCommentAt = useCallback(
+    (repId: string, path: string[], comment: string) => {
+      mutateRepertoire(repId, (rep) => ({
+        ...rep,
+        root: setCommentAtPath(rep.root, path, comment),
+      }));
+    },
+    [mutateRepertoire]
+  );
+
+  const getChildrenAtFn = useCallback(
+    (repId: string, path: string[]): MoveNode[] => {
+      const rep = repertoires.find((r) => r.id === repId);
+      if (!rep) return [];
+      return getChildrenAt(rep.root, path);
+    },
+    [repertoires]
   );
 
   if (!loaded) return null;
@@ -182,11 +235,11 @@ export function RepertoireProvider({ children }: { children: React.ReactNode }) 
         folderUri,
         setFolderUri,
         createRepertoire,
-        updateRepertoire,
         deleteRepertoire,
-        addLine,
-        updateLine,
-        deleteLine,
+        addMoveAt,
+        removeBranchAt,
+        setCommentAt,
+        getChildrenAt: getChildrenAtFn,
       }}
     >
       {children}

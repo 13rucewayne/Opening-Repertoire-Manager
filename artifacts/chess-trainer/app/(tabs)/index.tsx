@@ -17,12 +17,13 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRepertoires } from '@/contexts/RepertoireContext';
 import { useColors } from '@/hooks/useColors';
+import { countRepertoireMoves } from '@/utils/pgn';
 import { Repertoire } from '@/types';
 
 export default function RepertoiresScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { repertoires, createRepertoire, deleteRepertoire } = useRepertoires();
+  const { repertoires, createRepertoire } = useRepertoires();
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
   const [newColor, setNewColor] = useState<'white' | 'black'>('white');
@@ -31,53 +32,38 @@ export default function RepertoiresScreen() {
     const name = newName.trim();
     if (!name) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    createRepertoire(name, newColor);
+    const rep = createRepertoire(name, newColor);
     setNewName('');
     setNewColor('white');
     setCreating(false);
-  };
-
-  const handleDelete = (rep: Repertoire) => {
-    Alert.alert(
-      'Delete Repertoire',
-      `Delete "${rep.name}"? This cannot be undone.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () => {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-            deleteRepertoire(rep.id);
-          },
-        },
-      ]
-    );
+    router.push(`/repertoire/${rep.id}`);
   };
 
   const styles = makeStyles(colors, insets);
 
-  const renderItem = ({ item }: { item: Repertoire }) => (
-    <TouchableOpacity
-      style={styles.card}
-      onPress={() => router.push(`/repertoire/${item.id}`)}
-      onLongPress={() => handleDelete(item)}
-      activeOpacity={0.75}
-    >
-      <View style={[styles.colorBadge, { backgroundColor: item.color === 'white' ? '#f0d9b5' : '#4a3728' }]}>
-        <Text style={[styles.colorBadgeText, { color: item.color === 'white' ? '#4a3728' : '#f0d9b5' }]}>
-          {item.color === 'white' ? '♔' : '♚'}
-        </Text>
-      </View>
-      <View style={styles.cardBody}>
-        <Text style={styles.cardTitle}>{item.name}</Text>
-        <Text style={styles.cardSub}>
-          {item.color === 'white' ? 'White' : 'Black'} · {item.lines.length} {item.lines.length === 1 ? 'line' : 'lines'}
-        </Text>
-      </View>
-      <Feather name="chevron-right" size={20} color={colors.mutedForeground} />
-    </TouchableOpacity>
-  );
+  const renderItem = ({ item }: { item: Repertoire }) => {
+    const moveCount = countRepertoireMoves(item);
+    return (
+      <TouchableOpacity
+        style={styles.card}
+        onPress={() => router.push(`/repertoire/${item.id}`)}
+        activeOpacity={0.75}
+      >
+        <View style={[styles.colorBadge, { backgroundColor: item.color === 'white' ? '#f0d9b5' : '#4a3728' }]}>
+          <Text style={[styles.colorBadgeText, { color: item.color === 'white' ? '#4a3728' : '#f0d9b5' }]}>
+            {item.color === 'white' ? '♔' : '♚'}
+          </Text>
+        </View>
+        <View style={styles.cardBody}>
+          <Text style={styles.cardTitle}>{item.name}</Text>
+          <Text style={styles.cardSub}>
+            {item.color === 'white' ? 'White' : 'Black'} · {moveCount} {moveCount === 1 ? 'move' : 'moves'}
+          </Text>
+        </View>
+        <Feather name="chevron-right" size={20} color={colors.mutedForeground} />
+      </TouchableOpacity>
+    );
+  };
 
   return (
     <View style={styles.container}>
@@ -110,17 +96,15 @@ export default function RepertoiresScreen() {
         <Pressable style={styles.overlay} onPress={() => setCreating(false)}>
           <Pressable style={styles.modal} onPress={(e) => e.stopPropagation()}>
             <Text style={styles.modalTitle}>New Repertoire</Text>
-
             <TextInput
               style={styles.input}
-              placeholder="Repertoire name"
+              placeholder="e.g., Sicilian Defense"
               placeholderTextColor={colors.mutedForeground}
               value={newName}
               onChangeText={setNewName}
               autoFocus
               maxLength={40}
             />
-
             <Text style={styles.colorLabel}>Play as</Text>
             <View style={styles.colorRow}>
               {(['white', 'black'] as const).map((c) => (
@@ -142,17 +126,16 @@ export default function RepertoiresScreen() {
                 </TouchableOpacity>
               ))}
             </View>
-
             <View style={styles.modalActions}>
               <TouchableOpacity style={styles.cancelBtn} onPress={() => setCreating(false)}>
-                <Text style={[styles.cancelText, { color: colors.mutedForeground }]}>Cancel</Text>
+                <Text style={{ color: colors.mutedForeground, fontWeight: '600' }}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.createBtn, { backgroundColor: colors.primary, opacity: newName.trim() ? 1 : 0.5 }]}
                 onPress={handleCreate}
                 disabled={!newName.trim()}
               >
-                <Text style={styles.createText}>Create</Text>
+                <Text style={{ color: '#fff', fontWeight: '700', fontSize: 15 }}>Create</Text>
               </TouchableOpacity>
             </View>
           </Pressable>
@@ -181,13 +164,7 @@ function makeStyles(colors: ReturnType<typeof useColors>, insets: ReturnType<typ
       shadowRadius: 4,
       elevation: 2,
     },
-    colorBadge: {
-      width: 46,
-      height: 46,
-      borderRadius: 10,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
+    colorBadge: { width: 46, height: 46, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
     colorBadgeText: { fontSize: 22 },
     cardBody: { flex: 1 },
     cardTitle: { fontSize: 16, fontWeight: '700', color: colors.foreground },
@@ -212,12 +189,7 @@ function makeStyles(colors: ReturnType<typeof useColors>, insets: ReturnType<typ
       shadowRadius: 8,
       elevation: 8,
     },
-    overlay: {
-      flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.45)',
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
+    overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
     modal: {
       backgroundColor: colors.card,
       borderRadius: 20,
@@ -256,8 +228,6 @@ function makeStyles(colors: ReturnType<typeof useColors>, insets: ReturnType<typ
     colorOptText: { fontSize: 13, fontWeight: '700' },
     modalActions: { flexDirection: 'row', gap: 12 },
     cancelBtn: { flex: 1, padding: 14, alignItems: 'center' },
-    cancelText: { fontSize: 15, fontWeight: '600' },
     createBtn: { flex: 1, padding: 14, borderRadius: 12, alignItems: 'center' },
-    createText: { fontSize: 15, fontWeight: '700', color: '#fff' },
   });
 }

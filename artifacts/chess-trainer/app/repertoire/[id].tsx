@@ -1,31 +1,27 @@
 import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
-import React, { useEffect, useLayoutEffect, useState } from 'react';
+import React, { useLayoutEffect } from 'react';
 import {
   Alert,
-  FlatList,
-  Modal,
   Platform,
-  Pressable,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRepertoires } from '@/contexts/RepertoireContext';
 import { useColors } from '@/hooks/useColors';
+import { countRepertoireMoves } from '@/utils/pgn';
 import { shareRepertoirePGN } from '@/utils/storage';
-import { RepertoireLine } from '@/types';
 
 export default function RepertoireScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
-  const { repertoires, deleteLine } = useRepertoires();
+  const { repertoires, deleteRepertoire } = useRepertoires();
 
   const rep = repertoires.find((r) => r.id === id);
 
@@ -47,159 +43,155 @@ export default function RepertoireScreen() {
   }, [rep, colors, navigation]);
 
   if (!rep) {
-    return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background }}>
-        <Text style={{ color: colors.mutedForeground }}>Repertoire not found.</Text>
-      </View>
-    );
+    return <View style={{ flex: 1, backgroundColor: colors.background }} />;
   }
 
-  const handleDeleteLine = (line: RepertoireLine) => {
-    Alert.alert('Delete Line', `Delete "${line.name}"?`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => {
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-          deleteLine(rep.id, line.id);
-        },
-      },
-    ]);
-  };
-
-  const handleOpenBoard = (lineId?: string) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    router.push({
-      pathname: '/board',
-      params: { repertoireId: rep.id, lineId: lineId ?? '' },
-    });
-  };
-
+  const moveCount = countRepertoireMoves(rep);
   const styles = makeStyles(colors, insets);
 
-  const renderLine = ({ item }: { item: RepertoireLine }) => {
-    const moveCount = item.moves.length;
-    const preview = item.moves
-      .slice(0, 6)
-      .map((m, i) => (i % 2 === 0 ? `${Math.floor(i / 2) + 1}.${m.san}` : m.san))
-      .join(' ');
-
-    return (
-      <TouchableOpacity
-        style={styles.card}
-        onPress={() => handleOpenBoard(item.id)}
-        onLongPress={() => handleDeleteLine(item)}
-        activeOpacity={0.75}
-      >
-        <View style={styles.cardBody}>
-          <Text style={styles.cardTitle}>{item.name}</Text>
-          <Text style={styles.cardMoves} numberOfLines={1}>
-            {preview || 'No moves yet'}
-            {moveCount > 6 ? '…' : ''}
-          </Text>
-          <Text style={styles.cardSub}>{moveCount} {moveCount === 1 ? 'move' : 'moves'}</Text>
-        </View>
-        <Feather name="edit-2" size={17} color={colors.mutedForeground} />
-      </TouchableOpacity>
+  const handleDelete = () => {
+    Alert.alert(
+      'Delete Repertoire',
+      `Permanently delete "${rep.name}" and all its moves?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+            deleteRepertoire(rep.id);
+            router.back();
+          },
+        },
+      ]
     );
   };
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
+      {/* Header card */}
+      <View style={styles.headerCard}>
         <View style={[styles.badge, { backgroundColor: rep.color === 'white' ? '#f0d9b5' : '#4a3728' }]}>
-          <Text style={{ fontSize: 28, color: rep.color === 'white' ? '#4a3728' : '#f0d9b5' }}>
+          <Text style={{ fontSize: 36, color: rep.color === 'white' ? '#4a3728' : '#f0d9b5' }}>
             {rep.color === 'white' ? '♔' : '♚'}
           </Text>
         </View>
-        <View>
-          <Text style={styles.headerTitle}>{rep.name}</Text>
-          <Text style={styles.headerSub}>Playing as {rep.color === 'white' ? 'White' : 'Black'}</Text>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.repName}>{rep.name}</Text>
+          <Text style={styles.repSub}>
+            Playing as {rep.color === 'white' ? 'White' : 'Black'} · {moveCount} {moveCount === 1 ? 'move' : 'moves'} stored
+          </Text>
         </View>
       </View>
 
-      <FlatList
-        data={rep.lines}
-        keyExtractor={(l) => l.id}
-        renderItem={renderLine}
-        contentContainerStyle={styles.list}
-        ListEmptyComponent={
-          <View style={styles.empty}>
-            <Text style={styles.emptyIcon}>♜</Text>
-            <Text style={styles.emptyTitle}>No Lines Yet</Text>
-            <Text style={styles.emptySub}>Tap + to add your first opening line</Text>
-          </View>
-        }
-      />
+      {/* Action buttons */}
+      <View style={styles.actionsGrid}>
+        <TouchableOpacity
+          style={[styles.actionCard, { backgroundColor: colors.primary }]}
+          onPress={() => {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+            router.push({ pathname: '/board', params: { repertoireId: rep.id } });
+          }}
+          activeOpacity={0.8}
+        >
+          <Feather name="edit-3" size={28} color="#fff" />
+          <Text style={styles.actionCardTitle}>Build</Text>
+          <Text style={styles.actionCardSub}>Add & edit moves on the board</Text>
+        </TouchableOpacity>
 
-      <TouchableOpacity style={styles.fab} onPress={() => handleOpenBoard()} activeOpacity={0.85}>
-        <Feather name="plus" size={26} color="#fff" />
+        <TouchableOpacity
+          style={[styles.actionCard, { backgroundColor: moveCount > 0 ? '#40916c' : colors.muted }]}
+          onPress={() => {
+            if (moveCount === 0) {
+              Alert.alert('No Moves Yet', 'Add some moves in Build mode first.');
+              return;
+            }
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+            router.push({ pathname: '/drill', params: { repertoireId: rep.id } });
+          }}
+          activeOpacity={0.8}
+        >
+          <Feather name="zap" size={28} color={moveCount > 0 ? '#fff' : colors.mutedForeground} />
+          <Text style={[styles.actionCardTitle, { color: moveCount > 0 ? '#fff' : colors.mutedForeground }]}>Drill</Text>
+          <Text style={[styles.actionCardSub, { color: moveCount > 0 ? 'rgba(255,255,255,0.8)' : colors.mutedForeground }]}>
+            {moveCount > 0 ? 'Quiz yourself on your lines' : 'Build moves first'}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Export button */}
+      <TouchableOpacity
+        style={styles.exportBtn}
+        onPress={() => shareRepertoirePGN(rep).catch(() => {})}
+      >
+        <Feather name="share-2" size={17} color={colors.primary} />
+        <Text style={styles.exportBtnText}>Export PGN</Text>
+      </TouchableOpacity>
+
+      {/* Delete */}
+      <TouchableOpacity style={styles.deleteBtn} onPress={handleDelete}>
+        <Feather name="trash-2" size={15} color={colors.destructive} />
+        <Text style={[styles.deleteBtnText, { color: colors.destructive }]}>Delete Repertoire</Text>
       </TouchableOpacity>
     </View>
   );
 }
 
 function makeStyles(colors: ReturnType<typeof useColors>, insets: ReturnType<typeof useSafeAreaInsets>) {
-  const bottomPad = Platform.OS === 'web' ? 34 : insets.bottom;
+  const bottomPad = Platform.OS === 'web' ? 20 : insets.bottom;
   return StyleSheet.create({
-    container: { flex: 1, backgroundColor: colors.background },
-    header: {
+    container: { flex: 1, backgroundColor: colors.background, padding: 16, paddingBottom: bottomPad + 16 },
+    headerCard: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 14,
-      paddingHorizontal: 16,
-      paddingVertical: 14,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: colors.border,
-    },
-    badge: {
-      width: 52,
-      height: 52,
-      borderRadius: 12,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    headerTitle: { fontSize: 17, fontWeight: '800', color: colors.foreground },
-    headerSub: { fontSize: 13, color: colors.mutedForeground, marginTop: 2 },
-    list: { padding: 16, paddingBottom: 100 + bottomPad },
-    card: {
-      flexDirection: 'row',
-      alignItems: 'center',
+      gap: 16,
       backgroundColor: colors.card,
-      borderRadius: 14,
-      padding: 14,
-      marginBottom: 10,
-      gap: 12,
+      borderRadius: 16,
+      padding: 20,
+      marginBottom: 20,
       shadowColor: '#000',
-      shadowOffset: { width: 0, height: 1 },
-      shadowOpacity: 0.06,
-      shadowRadius: 4,
-      elevation: 2,
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: 0.08,
+      shadowRadius: 6,
+      elevation: 3,
     },
-    cardBody: { flex: 1 },
-    cardTitle: { fontSize: 15, fontWeight: '700', color: colors.foreground },
-    cardMoves: { fontSize: 12, color: colors.primary, marginTop: 3, fontFamily: 'monospace' },
-    cardSub: { fontSize: 12, color: colors.mutedForeground, marginTop: 2 },
-    empty: { flex: 1, alignItems: 'center', paddingTop: 80, gap: 10 },
-    emptyIcon: { fontSize: 52, color: colors.mutedForeground },
-    emptyTitle: { fontSize: 18, fontWeight: '700', color: colors.foreground },
-    emptySub: { fontSize: 14, color: colors.mutedForeground, textAlign: 'center', paddingHorizontal: 40 },
-    fab: {
-      position: 'absolute',
-      bottom: 24 + bottomPad,
-      right: 20,
-      width: 58,
-      height: 58,
-      borderRadius: 29,
-      backgroundColor: colors.primary,
-      alignItems: 'center',
-      justifyContent: 'center',
+    badge: { width: 64, height: 64, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+    repName: { fontSize: 20, fontWeight: '800', color: colors.foreground },
+    repSub: { fontSize: 13, color: colors.mutedForeground, marginTop: 4 },
+    actionsGrid: { flexDirection: 'row', gap: 12, marginBottom: 14 },
+    actionCard: {
+      flex: 1,
+      borderRadius: 16,
+      padding: 20,
+      alignItems: 'flex-start',
+      gap: 6,
       shadowColor: '#000',
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.25,
+      shadowOffset: { width: 0, height: 3 },
+      shadowOpacity: 0.15,
       shadowRadius: 8,
-      elevation: 8,
+      elevation: 4,
     },
+    actionCardTitle: { fontSize: 18, fontWeight: '800', color: '#fff', marginTop: 4 },
+    actionCardSub: { fontSize: 12, color: 'rgba(255,255,255,0.8)', lineHeight: 17 },
+    exportBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: colors.card,
+      borderRadius: 12,
+      padding: 14,
+      borderWidth: 1.5,
+      borderColor: colors.border,
+      marginBottom: 12,
+    },
+    exportBtnText: { fontSize: 15, fontWeight: '600', color: colors.primary },
+    deleteBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      padding: 14,
+    },
+    deleteBtnText: { fontSize: 14, fontWeight: '600' },
   });
 }

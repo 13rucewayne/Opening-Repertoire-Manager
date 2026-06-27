@@ -1,63 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
-import { Platform } from 'react-native';
 import { Repertoire } from '@/types';
 import { generateRepertoirePGN, getSafeFilename } from './pgn';
 
-const FOLDER_URI_KEY = '@chess_pgn_folder_uri';
 const BACKUP_REMINDER_KEY = '@chess_backup_reminder_date';
-const PGN_DIR = (FileSystem.documentDirectory ?? '') + 'chess_pgn/';
-
-export async function getSavedFolderUri(): Promise<string | null> {
-  return AsyncStorage.getItem(FOLDER_URI_KEY);
-}
-
-export async function saveFolderUri(uri: string): Promise<void> {
-  await AsyncStorage.setItem(FOLDER_URI_KEY, uri);
-}
-
-export async function clearFolderUri(): Promise<void> {
-  await AsyncStorage.removeItem(FOLDER_URI_KEY);
-}
-
-export async function saveRepertoirePGN(
-  repertoire: Repertoire,
-  folderUri?: string | null
-): Promise<void> {
-  const pgn = generateRepertoirePGN(repertoire);
-  if (!pgn) return;
-
-  const filename = getSafeFilename(repertoire.name);
-
-  await FileSystem.makeDirectoryAsync(PGN_DIR, { intermediates: true });
-  await FileSystem.writeAsStringAsync(PGN_DIR + filename, pgn);
-
-  if (folderUri && Platform.OS === 'android') {
-    try {
-      const dirContents =
-        await FileSystem.StorageAccessFramework.readDirectoryAsync(folderUri);
-      const existing = dirContents.find((f) => f.includes(filename));
-      if (existing) {
-        await FileSystem.writeAsStringAsync(existing, pgn, {
-          encoding: FileSystem.EncodingType.UTF8,
-        });
-      } else {
-        const fileUri =
-          await FileSystem.StorageAccessFramework.createFileAsync(
-            folderUri,
-            filename,
-            'text/plain'
-          );
-        await FileSystem.writeAsStringAsync(fileUri, pgn, {
-          encoding: FileSystem.EncodingType.UTF8,
-        });
-      }
-    } catch (e) {
-      console.warn('SAF save failed:', e);
-    }
-  }
-}
 
 export async function shareRepertoirePGN(repertoire: Repertoire): Promise<void> {
   const pgn = generateRepertoirePGN(repertoire);

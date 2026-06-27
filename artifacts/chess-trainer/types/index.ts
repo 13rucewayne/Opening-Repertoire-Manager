@@ -5,17 +5,23 @@ export interface ChessMove {
   promotion?: string;
 }
 
-export interface RepertoireLine {
+export interface MoveNode {
   id: string;
-  name: string;
-  moves: ChessMove[];
+  move: ChessMove;
+  comment?: string;
+  children: MoveNode[];
+}
+
+export interface RepertoireRoot {
+  comment?: string;
+  children: MoveNode[];
 }
 
 export interface Repertoire {
   id: string;
   name: string;
   color: 'white' | 'black';
-  lines: RepertoireLine[];
+  root: RepertoireRoot;
   createdAt: number;
   updatedAt: number;
 }

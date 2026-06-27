@@ -16,15 +16,11 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { RepertoireProvider } from '@/contexts/RepertoireContext';
-import {
-  getLastBackupReminderDate,
-  markBackupReminderShown,
-} from '@/utils/storage';
+import { getLastBackupReminderDate, markBackupReminderShown } from '@/utils/storage';
 
 SplashScreen.preventAutoHideAsync();
 
 const queryClient = new QueryClient();
-
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
 async function checkBackupReminder() {
@@ -35,7 +31,7 @@ async function checkBackupReminder() {
       await markBackupReminderShown();
       Alert.alert(
         'Monthly Backup Reminder',
-        'It\'s time to back up your opening repertoires! Export your PGN files and save them somewhere safe — like cloud storage or email — so you never lose your work.',
+        "It's been a month! Export your PGN files and save them somewhere safe — cloud storage, email, or a USB drive — so your repertoires are never lost.",
         [{ text: 'Got it', style: 'default' }]
       );
     }
@@ -48,6 +44,7 @@ function RootLayoutNav() {
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="repertoire/[id]" options={{ headerBackTitle: 'Back' }} />
       <Stack.Screen name="board" options={{ headerBackTitle: 'Back', presentation: 'card' }} />
+      <Stack.Screen name="drill" options={{ headerBackTitle: 'Back', presentation: 'card' }} />
     </Stack>
   );
 }

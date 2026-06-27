@@ -23,29 +23,38 @@ A mobile app (Android/iOS) for building and managing chess opening repertoires, 
 ## Where things live
 
 - `artifacts/chess-trainer/` — the Expo mobile app
-- `artifacts/chess-trainer/contexts/RepertoireContext.tsx` — all repertoire state, CRUD, auto-save
+- `artifacts/chess-trainer/contexts/RepertoireContext.tsx` — all repertoire state, tree CRUD, auto-save
 - `artifacts/chess-trainer/components/ChessBoard.tsx` — interactive chess board component
-- `artifacts/chess-trainer/utils/pgn.ts` — PGN generation from repertoire lines
+- `artifacts/chess-trainer/utils/pgn.ts` — PGN generation from move tree, random path picker
 - `artifacts/chess-trainer/utils/storage.ts` — file system operations (SAF, sharing)
-- `artifacts/chess-trainer/types/index.ts` — shared TypeScript types
-- App screens: `app/(tabs)/index.tsx` (repertoire list), `app/(tabs)/settings.tsx`, `app/repertoire/[id].tsx`, `app/board.tsx`
+- `artifacts/chess-trainer/types/index.ts` — shared TypeScript types (MoveNode tree model)
+- App screens: `app/(tabs)/index.tsx` (repertoire list), `app/(tabs)/settings.tsx`, `app/repertoire/[id].tsx`, `app/board.tsx`, `app/drill.tsx`
 - `lib/api-spec/openapi.yaml` — OpenAPI spec (health check only)
 
 ## Product
 
 - Create multiple repertoires as White or Black
 - Enter moves by tapping pieces on an interactive chess board
-- Navigate through lines (prev/next/start/end) to review or extend
-- Auto-saves PGN files to internal storage whenever lines are modified
+- **Move tree model**: each repertoire is a branching tree (not flat lines)
+  - Opponent moves: multiple branches allowed (all variations to prepare against)
+  - Your moves: single branch; replacing requires confirmation
+- Navigate through the tree (prev/next/start/end, tap path breadcrumbs)
+- Add text comments/annotations to any position — shown below board without covering it
+- Delete any branch from the current position
+- Drill mode: app picks a random path, plays opponent moves automatically, tests your memory
+- Auto-saves PGN files (with variation syntax) to internal storage on every change
 - Android SAF folder selection: user picks any folder on their device for auto-save
 - Share/export individual or all PGN files via Android share sheet
-- Monthly backup reminder: alert shown on app launch after 30+ days without a reminder
+- Monthly backup reminder: alert shown on app launch after 30+ days
 
 ## Architecture decisions
 
 - All data stored in AsyncStorage (no backend DB) — chess repertoires don't need server sync
-- PGN files are always saved to internal app storage AND optionally to a user-chosen SAF directory
-- Board editor uses chess.js for move validation; moves stored as `{san, from, to}` objects
+- Repertoire stored as `@chess_repertoires_v2` key (v2 because data model changed from flat lines to tree)
+- Move tree uses recursive `MoveNode` structure with SAN-path navigation
+- PGN export uses proper variation parentheses `( ... )` syntax for branches
+- Board editor auto-saves on every move (no explicit save button)
+- Drill mode pre-computes a random path through the tree then walks it interactively
 - Backup reminder is an in-app Alert (no push notifications needed, works in Expo Go)
 - Auto-promotes to queen (simplest approach for a repertoire builder)
 
@@ -57,7 +66,8 @@ _Populate as you build — explicit user instructions worth remembering across s
 
 - expo-file-system must be ~19.0.23 and expo-sharing must be ~14.0.8 for Expo SDK 54 compatibility
 - StorageAccessFramework (SAF) folder selection is Android-only; iOS users use the Share button
-- Board is disabled for navigation when cursor < moves.length (only add moves at end of line)
+- Board is never disabled in build mode (you can always add moves or navigate)
+- `getChildrenAt` in context is a function ref — call it as `getChildrenAt(repId, path)` not as a selector
 
 ## Pointers
 
