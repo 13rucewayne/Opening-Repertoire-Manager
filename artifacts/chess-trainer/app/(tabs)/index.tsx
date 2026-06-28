@@ -3,11 +3,10 @@ import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import React, { useState } from 'react';
 import {
-  Alert,
-  FlatList,
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -18,7 +17,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRepertoires } from '@/contexts/RepertoireContext';
 import { useColors } from '@/hooks/useColors';
 import { countRepertoireMoves } from '@/utils/pgn';
-import { Repertoire } from '@/types';
 
 export default function RepertoiresScreen() {
   const colors = useColors();
@@ -41,45 +39,42 @@ export default function RepertoiresScreen() {
 
   const styles = makeStyles(colors, insets);
 
-  const renderItem = ({ item }: { item: Repertoire }) => {
-    const moveCount = countRepertoireMoves(item);
-    return (
-      <TouchableOpacity
-        style={styles.card}
-        onPress={() => router.push(`/repertoire/${item.id}`)}
-        activeOpacity={0.75}
-      >
-        <View style={[styles.colorBadge, { backgroundColor: item.color === 'white' ? '#f0d9b5' : '#4a3728' }]}>
-          <Text style={[styles.colorBadgeText, { color: item.color === 'white' ? '#4a3728' : '#f0d9b5' }]}>
-            {item.color === 'white' ? '♔' : '♚'}
-          </Text>
-        </View>
-        <View style={styles.cardBody}>
-          <Text style={styles.cardTitle}>{item.name}</Text>
-          <Text style={styles.cardSub}>
-            {item.color === 'white' ? 'White' : 'Black'} · {moveCount} {moveCount === 1 ? 'move' : 'moves'}
-          </Text>
-        </View>
-        <Feather name="chevron-right" size={20} color={colors.mutedForeground} />
-      </TouchableOpacity>
-    );
-  };
-
   return (
     <View style={styles.container}>
-      <FlatList
-        data={repertoires}
-        keyExtractor={(r) => r.id}
-        renderItem={renderItem}
-        contentContainerStyle={styles.list}
-        ListEmptyComponent={
+      <ScrollView contentContainerStyle={styles.list}>
+        {repertoires.length === 0 ? (
           <View style={styles.empty}>
             <Text style={styles.emptyIcon}>♟</Text>
             <Text style={styles.emptyTitle}>No Repertoires Yet</Text>
             <Text style={styles.emptySub}>Tap + to create your first opening repertoire</Text>
           </View>
-        }
-      />
+        ) : (
+          repertoires.map((item) => {
+            const moveCount = countRepertoireMoves(item);
+            return (
+              <TouchableOpacity
+                key={item.id}
+                style={styles.card}
+                onPress={() => router.push(`/repertoire/${item.id}`)}
+                activeOpacity={0.75}
+              >
+                <View style={[styles.colorBadge, { backgroundColor: item.color === 'white' ? '#f0d9b5' : '#4a3728' }]}>
+                  <Text style={[styles.colorBadgeText, { color: item.color === 'white' ? '#4a3728' : '#f0d9b5' }]}>
+                    {item.color === 'white' ? '♔' : '♚'}
+                  </Text>
+                </View>
+                <View style={styles.cardBody}>
+                  <Text style={styles.cardTitle}>{item.name}</Text>
+                  <Text style={styles.cardSub}>
+                    {item.color === 'white' ? 'White' : 'Black'} · {moveCount} {moveCount === 1 ? 'move' : 'moves'}
+                  </Text>
+                </View>
+                <Feather name="chevron-right" size={20} color={colors.mutedForeground} />
+              </TouchableOpacity>
+            );
+          })
+        )}
+      </ScrollView>
 
       <TouchableOpacity
         style={styles.fab}

@@ -147,12 +147,16 @@ export function RepertoireProvider({ children }: { children: React.ReactNode }) 
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
-      const next = [rep, ...repertoires];
-      setRepertoires(next);
-      persist(next);
+      // Use functional update so we always prepend onto the LATEST state,
+      // not a potentially-stale closure snapshot.
+      setRepertoires((prev) => {
+        const next = [rep, ...prev];
+        persist(next);
+        return next;
+      });
       return rep;
     },
-    [repertoires, persist]
+    [persist]
   );
 
   const deleteRepertoire = useCallback(
