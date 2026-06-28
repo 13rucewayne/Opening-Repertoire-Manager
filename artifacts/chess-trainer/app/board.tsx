@@ -10,7 +10,6 @@ import React, {
   useState,
 } from 'react';
 import {
-  Alert,
   Modal,
   Platform,
   Pressable,
@@ -51,6 +50,12 @@ export default function BoardScreen() {
   const [commentDraft, setCommentDraft] = useState('');
   const [branchModal, setBranchModal] = useState(false);
   const [branchChoices, setBranchChoices] = useState<MoveNode[]>([]);
+  const [confirmModal, setConfirmModal] = useState<{
+    title: string;
+    message: string;
+    confirmText: string;
+    onConfirm: () => void;
+  } | null>(null);
   const moveListRef = useRef<ScrollView>(null);
 
   const chess = useMemo(() => buildChess(path), [path.join(',')]);
@@ -153,25 +158,19 @@ export default function BoardScreen() {
 
       if (childrenAtCurrent.length > 0 && isUserTurn) {
         const existingSan = childrenAtCurrent.map((c) => c.move.san).join(', ');
-        Alert.alert(
-          'Replace Your Move?',
-          `Your repertoire move here is ${existingSan}. Replace it with ${san}? This will delete the existing continuation.`,
-          [
-            { text: 'Cancel', style: 'cancel' },
-            {
-              text: 'Replace',
-              style: 'destructive',
-              onPress: () => {
-                for (const child of childrenAtCurrent) {
-                  removeBranchAt(rep!.id, [...path, child.move.san]);
-                }
-                addMoveAt(rep!.id, path, { san, from, to });
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                navigateTo([...path, san]);
-              },
-            },
-          ]
-        );
+        setConfirmModal({
+          title: 'Replace Your Move?',
+          message: `Your repertoire move here is ${existingSan}. Replace it with ${san}? This will delete the existing continuation.`,
+          confirmText: 'Replace',
+          onConfirm: () => {
+            for (const child of childrenAtCurrent) {
+              removeBranchAt(rep!.id, [...path, child.move.san]);
+            }
+            addMoveAt(rep!.id, path, { san, from, to });
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+            navigateTo([...path, san]);
+          },
+        });
         return;
       }
 
@@ -189,39 +188,31 @@ export default function BoardScreen() {
 
   const handleDeleteBranch = () => {
     if (path.length === 0) {
-      Alert.alert('Clear All?', 'This will delete the entire repertoire tree. Are you sure?', [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Clear',
-          style: 'destructive',
-          onPress: () => {
-            for (const child of childrenAtCurrent) {
-              removeBranchAt(rep!.id, [child.move.san]);
-            }
-            setPath([]);
-            setLastMove(null);
-          },
+      setConfirmModal({
+        title: 'Clear All?',
+        message: 'This will delete the entire repertoire tree. Are you sure?',
+        confirmText: 'Clear All',
+        onConfirm: () => {
+          for (const child of childrenAtCurrent) {
+            removeBranchAt(rep!.id, [child.move.san]);
+          }
+          setPath([]);
+          setLastMove(null);
         },
-      ]);
+      });
     } else {
       const moveName = path[path.length - 1];
-      Alert.alert(
-        'Delete Branch?',
-        `Delete "${moveName}" and all moves that follow it?`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Delete',
-            style: 'destructive',
-            onPress: () => {
-              removeBranchAt(rep!.id, path);
-              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-              setPath(path.slice(0, -1));
-              setLastMove(null);
-            },
-          },
-        ]
-      );
+      setConfirmModal({
+        title: 'Delete Branch?',
+        message: `Delete "${moveName}" and all moves that follow it?`,
+        confirmText: 'Delete',
+        onConfirm: () => {
+          removeBranchAt(rep!.id, path);
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+          setPath(path.slice(0, -1));
+          setLastMove(null);
+        },
+      });
     }
   };
 
@@ -391,6 +382,33 @@ export default function BoardScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      {/* Confirm modal — replaces Alert.alert (works on web + native) */}
+      <Modal visible={!!confirmModal} transparent animationType="fade">
+        <Pressable style={styles.overlay} onPress={() => setConfirmModal(null)}>
+          <Pressable style={styles.modal} onPress={(e) => e.stopPropagation()}>
+            <Text style={styles.modalTitle}>{confirmModal?.title}</Text>
+            <Text style={styles.confirmMessage}>{confirmModal?.message}</Text>
+            <View style={styles.modalBtns}>
+              <TouchableOpacity
+                onPress={() => setConfirmModal(null)}
+                style={styles.modalCancel}
+              >
+                <Text style={{ color: colors.mutedForeground, fontWeight: '600' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalSave, { backgroundColor: colors.destructive }]}
+                onPress={() => {
+                  confirmModal?.onConfirm();
+                  setConfirmModal(null);
+                }}
+              >
+                <Text style={{ color: '#fff', fontWeight: '700' }}>{confirmModal?.confirmText}</Text>
+              </TouchableOpacity>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -474,7 +492,8 @@ function makeStyles(colors: ReturnType<typeof useColors>, insets: ReturnType<typ
       shadowOpacity: 0.3,
       shadowRadius: 16,
     },
-    modalTitle: { fontSize: 17, fontWeight: '800', color: colors.foreground, marginBottom: 14 },
+    modalTitle: { fontSize: 17, fontWeight: '800', color: colors.foreground, marginBottom: 8 },
+    confirmMessage: { fontSize: 14, color: colors.mutedForeground, lineHeight: 20, marginBottom: 18 },
     commentInput: {
       borderWidth: 1.5,
       borderColor: colors.border,
